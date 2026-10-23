@@ -1,0 +1,18 @@
+version: 2
+stages:
+  - id: specify
+    tier: major
+    gate: artifact-exists
+    artifact: docs/superpowers/specs/<date>-<feature>-design.md
+  - id: plan
+    tier: major
+    gate: artifact-exists
+    artifact: docs/superpowers/plans/<date>-<feature>.md
+  - id: review
+    tier: major
+    gate: review-verdict
+  - id: merge
+    gate: check-six-ring
+  - id: reflux
+    gate: none
+on_pause: persist
