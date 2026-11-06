@@ -12,6 +12,7 @@ status: active
 | 路径 | 放什么 |
 |---|---|
 | `src/` | 业务源码 |
+| `extension/` | 浏览器扩展源码：`manifest.json` + `src/`（状态机、适配层、popup） |
 | `docs/superpowers/specs/` | **设计规格**：功能设计、接口契约（批准后才写实现） |
 | `docs/superpowers/plans/` | **实施计划**：分步执行方案 |
 | `docs/adr/` | **架构决策记录**：为什么这样选，一条决策一个文件 |
