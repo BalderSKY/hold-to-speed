@@ -166,3 +166,82 @@ test('shouldHandleKey 对输入框与修饰键放行', () => {
   assert.equal(shouldHandleKey(base, { enabled: false, hasVideo: true }), false);
   assert.equal(shouldHandleKey(base, { enabled: true, hasVideo: false }), false);
 });
+
+test('Shift+→ 必须放行给站点（扩选文本）', () => {
+  const base = { key: 'ArrowRight', altKey: false, ctrlKey: false, metaKey: false, shiftKey: false };
+  assert.equal(shouldHandleKey({ ...base, shiftKey: true }, { enabled: true, hasVideo: true }), false);
+});
+
+test('cancel 之后的自动重复仍需抑制，不能漏给站点', () => {
+  const { video, timers, machine } = make();
+  machine.keydown({ repeat: false });
+  timers.advance(HOLD_THRESHOLD_MS);
+  machine.cancel();
+  assert.equal(machine.state, 'idle');
+  // 物理键仍按住，系统自动重复开始
+  const r = machine.keydown({ repeat: true });
+  assert.equal(r.suppress, true, 'cancel 后的 repeat 不能放行给站点');
+  assert.equal(video.rateWrites.length, 2, '也不应再写入 rate');
+});
+
+test('短按浮层文案为「快进 5 秒」并在 750ms 后隐藏', () => {
+  const { timers, overlays, machine } = make();
+  machine.keydown({ repeat: false });
+  machine.keyup();
+  assert.equal(overlays.at(-1), '快进 5 秒');
+  timers.advance(750);
+  assert.equal(overlays.at(-1), null, '750ms 后必须调用 onHideOverlay');
+});
+
+test('pending 被 cancel 时收起已显示的浮层，不留下永久徽标', () => {
+  const { timers, overlays, machine } = make();
+  machine.keydown({ repeat: false });
+  machine.keyup();
+  assert.equal(overlays.at(-1), '快进 5 秒');
+  machine.keydown({ repeat: false }); // 750ms 内再次按下，清掉了隐藏定时器
+  machine.cancel();
+  assert.equal(overlays.at(-1), null, 'cancel 必须收起残留的短按提示');
+});
+
+test('setRate 抛错时仍执行 pause，不留半状态', () => {
+  const video = fakeVideo({ paused: true });
+  const timers = fakeTimers();
+  let throwOnce = true;
+  const realSetRate = video.setRate.bind(video);
+  video.setRate = (n) => {
+    if (throwOnce && n !== 3) {
+      throwOnce = false;
+      throw new Error('setter hijacked');
+    }
+    realSetRate(n);
+  };
+  const machine = createHoldSpeed({
+    getVideo: () => video,
+    timers,
+    onOverlay: () => {},
+    onHideOverlay: () => {},
+  });
+  machine.keydown({ repeat: false });
+  timers.advance(HOLD_THRESHOLD_MS);
+  machine.keyup();
+  assert.equal(video.pauseCalls, 1, 'setRate 失败也必须恢复暂停');
+  assert.equal(machine.state, 'idle');
+});
+
+test('timerFired 中 setRate 抛错时补偿 pause', () => {
+  const video = fakeVideo({ paused: true });
+  const timers = fakeTimers();
+  video.setRate = () => {
+    throw new Error('setter hijacked');
+  };
+  const machine = createHoldSpeed({
+    getVideo: () => video,
+    timers,
+    onOverlay: () => {},
+    onHideOverlay: () => {},
+  });
+  machine.keydown({ repeat: false });
+  timers.advance(HOLD_THRESHOLD_MS);
+  assert.equal(video.paused, true, '加速失败不能把原本暂停的视频留在播放中');
+  assert.equal(machine.state, 'idle');
+});

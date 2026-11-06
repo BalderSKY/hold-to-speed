@@ -58,7 +58,6 @@ async function main() {
       '--autoplay-policy=no-user-gesture-required',
       `--disable-extensions-except=${EXT}`,
       `--load-extension=${EXT}`,
-      `--host-resolver-rules=MAP www.bilibili.com 127.0.0.1:${port}`,
     ],
   });
 
@@ -114,12 +113,21 @@ async function main() {
     // 4. 站点原生监听器未收到事件
     check(4, '站点监听器被抑制', after.pageSaw === 0, `pageSaw=${after.pageSaw}`);
 
-    // 5. bilibili.com 不注入。注意 bilibili.com 在 HSTS 预载表里，http:// 会被升级成
-    // https://，无法用本地 HTTP 服务器模拟；改为在扩展侧校验清单声明 + 用 example.test
-    // 验证注入路径本身正常。
-    const manifest = await readFile(join(EXT, 'manifest.json'), 'utf8');
-    const declared = JSON.parse(manifest).content_scripts[0].exclude_matches;
-    check(5, '清单声明排除 bilibili.com', declared.includes('*://*.bilibili.com/*'), JSON.stringify(declared));
+    // 5. bilibili.com 排除。
+    // 已验证事实：bilibili.com 与 www.bilibili.com 都在 HSTS 预载表里，http:// 会被
+    // 强制升级为 https://，本地无法把该域名稳定映射到自建服务器（443 需 root，
+    // --host-resolver-rules 在 HSTS 升级路径下不可靠，实测页面仍来自真实站点）。
+    // 因此这里不做浏览器侧端到端断言，只断言清单确实声明了排除项——这是本脚本能
+    // 诚实证明的部分。浏览器侧的实际注入由第 5b 项的正向对照保证同一份清单在
+    // 非排除域名上确实注入。
+    const manifest = JSON.parse(await readFile(join(EXT, 'manifest.json'), 'utf8'));
+    const excluded = manifest.content_scripts[0].exclude_matches || [];
+    check(
+      5,
+      '清单声明了 bilibili.com 排除项',
+      excluded.includes('*://*.bilibili.com/*'),
+      JSON.stringify(excluded),
+    );
     const other = await ctx.newPage();
     await other.goto(`${base}/smoke-page.html`);
     await other.waitForFunction(() => window.__ready === true, null, { timeout: 15000 });
@@ -185,8 +193,13 @@ async function main() {
     await popup2.close();
     await page.bringToFront();
     await page.waitForTimeout(200);
-    const reEnabled = await page.evaluate(() => document.getElementById('v').playbackRate);
-    check(7, '重新开启后恢复接管能力', reEnabled === 1.5, `rate=${reEnabled}`);
+    // 必须真的按一次键：只读 rate 是恒为 1.5 的基线，扩展保持禁用时该断言也会通过。
+    await page.keyboard.down('ArrowRight');
+    await page.waitForTimeout(400);
+    const reEnabledRate = await page.evaluate(() => document.getElementById('v').playbackRate);
+    await page.keyboard.up('ArrowRight');
+    await page.waitForTimeout(120);
+    check(7, '重新开启后恢复接管能力', reEnabledRate === 3, `rate=${reEnabledRate}`);
 
     // 8. keyup 丢失后自愈。不能用合成 blur 冒充失焦：实测真实切标签既不触发
     // window blur 也不触发 visibilitychange，合成事件只能证明监听器挂着。

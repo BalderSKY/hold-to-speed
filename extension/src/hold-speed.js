@@ -16,6 +16,9 @@ function createHoldSpeed({ getVideo, timers, onOverlay, onHideOverlay }) {
   let snapshot = null;
   let holdTimer = null;
   let hideTimer = null;
+  // cancel() 打断一次真实长按后置真：物理键仍按住期间的自动重复要一直抑制，
+  // 直到用户真正松键（新的非 repeat 按下或 keyup）才复位。
+  let suppressedRepeat = false;
 
   function clearHoldTimer() {
     if (holdTimer !== null) {
@@ -48,13 +51,19 @@ function createHoldSpeed({ getVideo, timers, onOverlay, onHideOverlay }) {
       return;
     }
     if (video.isConnected !== false) {
+      // setRate 与 pause 分开 catch：站点劫持 playbackRate setter 时，
+      // 恢复暂停状态仍必须发生，否则原本暂停的视频会一直播下去。
       try {
         video.setRate(saved.rate);
-        if (saved.paused) {
-          video.pause();
-        }
       } catch {
-        // 少数站点劫持 playbackRate setter；写入失败不阻塞状态回位。
+        // 写入失败不阻塞后续补偿。
+      }
+      if (saved.paused) {
+        try {
+          video.pause();
+        } catch {
+          // 同上。
+        }
       }
     }
     reset();
@@ -73,8 +82,15 @@ function createHoldSpeed({ getVideo, timers, onOverlay, onHideOverlay }) {
       }
     }
     if (repeat) {
+      // cancel() 之后物理键可能仍按住，系统自动重复会继续到来。这些事件若放行，
+      // 站点会按自己的原生语义 scrub（YouTube 会推进 currentTime），用户以为还在
+      // 长按加速。直到用户真正松键之前，一律抑制且不产生副作用。
+      if (suppressedRepeat) {
+        return { suppress: true, startTimer: false };
+      }
       return { suppress: false, startTimer: false };
     }
+    suppressedRepeat = false;
     const video = getVideo();
     if (!video) {
       return { suppress: false, startTimer: false };
@@ -94,15 +110,25 @@ function createHoldSpeed({ getVideo, timers, onOverlay, onHideOverlay }) {
     }
     holdTimer = null;
     state = 'holding';
-    if (snapshot && snapshot.paused) {
-      const result = heldVideo.play();
+    const video = heldVideo;
+    const wasPaused = Boolean(snapshot && snapshot.paused);
+    if (wasPaused) {
+      const result = video.play();
       if (result && typeof result.catch === 'function') {
         result.catch(() => {});
       }
     }
     try {
-      heldVideo.setRate(FAST_RATE);
+      video.setRate(FAST_RATE);
     } catch {
+      // 加速失败必须补偿：原本暂停的视频不能留在播放中。
+      if (wasPaused) {
+        try {
+          video.pause();
+        } catch {
+          // 补偿失败也只能回位，不再重试。
+        }
+      }
       reset();
       return;
     }
@@ -110,6 +136,7 @@ function createHoldSpeed({ getVideo, timers, onOverlay, onHideOverlay }) {
   }
 
   function keyup() {
+    suppressedRepeat = false;
     if (state === 'pending') {
       const video = heldVideo;
       clearHoldTimer();
@@ -139,12 +166,17 @@ function createHoldSpeed({ getVideo, timers, onOverlay, onHideOverlay }) {
 
   function cancel() {
     if (state === 'holding') {
+      suppressedRepeat = true;
       restore();
       onHideOverlay();
       return;
     }
     if (state === 'pending') {
+      suppressedRepeat = true;
       reset();
+      // pending 期间短按提示可能已显示且其隐藏定时器已被这次按下清掉；
+      // 不主动收起就会留下永久徽标。
+      onHideOverlay();
     }
   }
 
@@ -179,6 +211,10 @@ function shouldHandleKey(event, { enabled, hasVideo }) {
     return false;
   }
   if (event.key !== 'ArrowRight') {
+    return false;
+  }
+  // Shift+→ 是站点的文本扩选/细调 seek，必须完全放行。
+  if (event.shiftKey) {
     return false;
   }
   return !event.altKey && !event.ctrlKey && !event.metaKey;

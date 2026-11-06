@@ -54,8 +54,22 @@ function clampSeekTarget(currentTime, duration, seekableEnd, delta) {
   return null;
 }
 
+/**
+ * 取事件真实目标。Shadow DOM 内的输入框会把事件重定向到 host，
+ * composedPath()[0] 才是用户实际聚焦的元素。
+ */
+function eventTargetOf(event) {
+  const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+  return path[0] || event.target || null;
+}
+
+/** 只有 window 自身失焦才算 keyup 丢失；页面内焦点移动不算。 */
+function isWindowBlur(event, win) {
+  return Boolean(event) && event.target === win;
+}
+
 function bootstrap() {
-  const { createHoldSpeed, shouldHandleKey, HOLD_THRESHOLD_MS } = globalThis.HoldSpeed || {};
+  const { createHoldSpeed, shouldHandleKey } = globalThis.HoldSpeed || {};
   if (!createHoldSpeed) {
     return;
   }
@@ -134,7 +148,11 @@ function bootstrap() {
     if (!picked) {
       return null;
     }
-    currentVideo = picked.el;
+    // 只在空闲时更新守卫目标：按住期间若被自动重复的 keydown 改指向新视频，
+    // 旧元素（仍被状态机持有）的 ratechange 会被忽略，站点回写就再也纠不回来。
+    if (!currentVideo || !currentVideo.isConnected) {
+      currentVideo = picked.el;
+    }
     return makeVideoPort(picked.el);
   }
 
@@ -203,26 +221,34 @@ function bootstrap() {
     event.stopImmediatePropagation();
   }
 
-  window.addEventListener(
-    'keydown',
-    (event) => {
-      if (event.key !== 'ArrowRight') {
-        return;
-      }
-      if (isEditableTarget(event.target)) {
-        return;
-      }
-      const port = findVideoPort();
-      if (!shouldHandleKey(event, { enabled, hasVideo: Boolean(port) })) {
-        return;
-      }
-      const result = machine.keydown({ repeat: event.repeat });
-      if (result.suppress) {
-        suppress(event);
-      }
-    },
-    { capture: true },
-  );
+  // 元素被移出文档后主动释放强引用，避免 SPA 反复换集时驻留已死的 <video>。
+  function forgetDeadVideo() {
+    if (currentVideo && !currentVideo.isConnected) {
+      currentVideo = null;
+    }
+  }
+
+  function handleKeyDown(event) {
+    if (event.key !== 'ArrowRight') {
+      return;
+    }
+    // Shadow DOM 里的输入框会把事件重定向到 host，event.target 判定不到；
+    // composedPath()[0] 才是真正的目标。
+    if (isEditableTarget(eventTargetOf(event))) {
+      return;
+    }
+    forgetDeadVideo();
+    const port = findVideoPort();
+    if (!shouldHandleKey(event, { enabled, hasVideo: Boolean(port) })) {
+      return;
+    }
+    const result = machine.keydown({ repeat: event.repeat });
+    if (result.suppress) {
+      suppress(event);
+    }
+  }
+
+  window.addEventListener('keydown', handleKeyDown, { capture: true });
 
   window.addEventListener(
     'keyup',
@@ -246,7 +272,18 @@ function bootstrap() {
     { capture: true },
   );
 
-  window.addEventListener('blur', () => machine.cancel(), { capture: true });
+  // 只有 window 自己失焦才算 keyup 丢失。页面内焦点移动（点播放器控件、
+  // 站点自动聚焦搜索框）同样会在 capture 阶段冒出一条 target 为具体元素的
+  // blur，若一并 cancel 会在按住途中把倍速拉回。
+  window.addEventListener(
+    'blur',
+    (event) => {
+      if (isWindowBlur(event, window)) {
+        machine.cancel();
+      }
+    },
+    { capture: true },
+  );
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
@@ -254,11 +291,20 @@ function bootstrap() {
     }
   });
 
+  // 全屏切换会换挂载点；重建后新 label 没有 show 类，按住期间进出全屏会让
+  // 「3×」凭空消失。重建时把当前可见状态一并恢复。
   window.addEventListener(
     'fullscreenchange',
     () => {
-      if (host) {
-        ensureOverlay();
+      if (!host) {
+        return;
+      }
+      const wasShown = Boolean(label && label.classList.contains('show'));
+      const text = label ? label.textContent : '';
+      host = null;
+      label = null;
+      if (wasShown) {
+        showOverlay(text);
       }
     },
     { capture: true },
@@ -282,7 +328,7 @@ function bootstrap() {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { pickVideo, isEditableTarget, clampSeekTarget };
+  module.exports = { pickVideo, isEditableTarget, clampSeekTarget, eventTargetOf, isWindowBlur };
 }
 
 if (

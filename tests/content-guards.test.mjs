@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pickVideo, isEditableTarget, clampSeekTarget } from '../extension/src/content.js';
+import {
+  pickVideo,
+  isEditableTarget,
+  clampSeekTarget,
+  isWindowBlur,
+  eventTargetOf,
+} from '../extension/src/content.js';
 
 test('pickVideo 优先返回正在播放的可见视频', () => {
   const playing = { paused: false, ended: false, isConnected: true, readyState: 2, width: 320, height: 180 };
@@ -39,4 +45,20 @@ test('clampSeekTarget 在有 duration 时夹取到结尾', () => {
 test('clampSeekTarget 在直播流无上限时返回 null', () => {
   assert.equal(clampSeekTarget(10, Infinity, null, 5), null);
   assert.equal(clampSeekTarget(10, Infinity, 42, 5), 15);
+});
+
+test('isWindowBlur 只认 window 自身失焦', () => {
+  const win = { name: 'window' };
+  assert.equal(isWindowBlur({ target: win }, win), true);
+  // 页面内焦点移动（点播放器控件）同样会冒到 window，不能当成 keyup 丢失
+  assert.equal(isWindowBlur({ target: { tagName: 'BUTTON' } }, win), false);
+});
+
+test('eventTargetOf 优先取 composedPath 的首项以穿透 Shadow DOM', () => {
+  const inner = { tagName: 'INPUT' };
+  const hostEl = { tagName: 'MY-SEARCH' };
+  const withPath = { target: hostEl, composedPath: () => [inner, hostEl] };
+  assert.equal(eventTargetOf(withPath), inner);
+  const noPath = { target: hostEl };
+  assert.equal(eventTargetOf(noPath), hostEl);
 });
