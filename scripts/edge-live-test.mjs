@@ -13,7 +13,7 @@ import { extname, join, resolve } from 'node:path';
 const ROOT = resolve(import.meta.dirname, '..');
 const FIXTURES = join(ROOT, 'tests/fixtures');
 const CDP_PORT = process.env.EDGE_CDP_PORT || '9337';
-const EXT_PATH = process.env.EDGE_EXT_PATH || 'C:\\Users\\71522\\AppData\\Local\\Temp\\hold-speed-ext';
+const EXT_PATH = process.env.EDGE_EXT_PATH || 'C:\\Users\\71522\\hold-to-speed-ext';
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript' };
 
 function startServer() {

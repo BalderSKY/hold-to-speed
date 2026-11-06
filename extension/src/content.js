@@ -7,6 +7,27 @@ const MIN_VIDEO_HEIGHT = 90;
 const EDITABLE_SELECTOR =
   'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
 
+/**
+ * 收集 root 下所有 <video>，穿透 open shadow root。
+ * X.com、YouTube 等站点的播放器把 video 放在 Web Component 内部，
+ * document.querySelectorAll('video') 完全看不到它们。
+ * 返回的是原始元素；调用方负责算尺寸与可见性。
+ */
+function collectVideoElements(root, out = []) {
+  if (!root || typeof root.querySelectorAll !== 'function') {
+    return out;
+  }
+  for (const el of root.querySelectorAll('video')) {
+    out.push(el);
+  }
+  for (const el of root.querySelectorAll('*')) {
+    if (el.shadowRoot) {
+      collectVideoElements(el.shadowRoot, out);
+    }
+  }
+  return out;
+}
+
 function pickVideo(videos) {
   const usable = videos.filter(
     (v) =>
@@ -77,6 +98,7 @@ function bootstrap() {
   let enabled = true;
   let machine = null;
   let currentVideo = null;
+  const watchedVideos = new Set();
 
   function styleIsVisible(el) {
     const style = window.getComputedStyle(el);
@@ -91,7 +113,7 @@ function bootstrap() {
   }
 
   function collectVideos() {
-    return Array.from(document.querySelectorAll('video'))
+    return collectVideoElements(document)
       .filter((el) => styleIsVisible(el))
       .map((el) => {
         const rect = el.getBoundingClientRect();
@@ -153,6 +175,8 @@ function bootstrap() {
     if (!currentVideo || !currentVideo.isConnected) {
       currentVideo = picked.el;
     }
+    watchVideoRate(picked.el);
+    watchVideoRate(currentVideo);
     return makeVideoPort(picked.el);
   }
 
@@ -262,15 +286,23 @@ function bootstrap() {
     { capture: true },
   );
 
-  window.addEventListener(
-    'ratechange',
-    (event) => {
-      if (currentVideo && event.target === currentVideo) {
-        machine.rateChange(event.target.playbackRate);
-      }
-    },
-    { capture: true },
-  );
+  // ratechange 不冒泡且 composed:false —— Shadow DOM 内 video 的事件永远不会
+  // 传到 window。必须直接挂在被持有的元素上；window 上的监听只覆盖 light DOM。
+  function onRateChange(event) {
+    if (currentVideo && event.target === currentVideo) {
+      machine.rateChange(event.target.playbackRate);
+    }
+  }
+
+  window.addEventListener('ratechange', onRateChange, { capture: true });
+
+  function watchVideoRate(el) {
+    if (!el || watchedVideos.has(el)) {
+      return;
+    }
+    watchedVideos.add(el);
+    el.addEventListener('ratechange', onRateChange, { capture: true });
+  }
 
   // 只有 window 自己失焦才算 keyup 丢失。页面内焦点移动（点播放器控件、
   // 站点自动聚焦搜索框）同样会在 capture 阶段冒出一条 target 为具体元素的
@@ -328,7 +360,14 @@ function bootstrap() {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { pickVideo, isEditableTarget, clampSeekTarget, eventTargetOf, isWindowBlur };
+  module.exports = {
+    pickVideo,
+    isEditableTarget,
+    clampSeekTarget,
+    eventTargetOf,
+    isWindowBlur,
+    collectVideoElements,
+  };
 }
 
 if (

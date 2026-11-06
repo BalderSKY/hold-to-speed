@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh">
+<head><meta charset="utf-8"><title>hold-speed smoke</title></head>
+<body>
+<div id="player-host"></div>
+<script>
+  // 把 video 放进 open shadow root，模拟 X.com / YouTube 这类 Web Component 播放器
+  const host = document.getElementById('player-host');
+  const shadowRoot = host.attachShadow({ mode: 'open' });
+  shadowRoot.innerHTML = '<video id="v" width="640" height="360" muted></video>';
+  window.__videoEl = () => shadowRoot.getElementById('v');
+</script>
+<script>
+  window.__pageSawArrowRight = 0;
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight') window.__pageSawArrowRight += 1;
+  });
+  window.__ready = false;
+  window.__getVideo = () => window.__videoEl();
+  (async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 320; canvas.height = 180;
+    const ctx = canvas.getContext('2d');
+    const stream = canvas.captureStream(30);
+    const rec = new MediaRecorder(stream, { mimeType: 'video/webm' });
+    const chunks = [];
+    rec.ondataavailable = (e) => chunks.push(e.data);
+    rec.start();
+    let n = 0;
+    const iv = setInterval(() => {
+      ctx.fillStyle = 'hsl(' + (n++ * 13) + ',70%,50%)';
+      ctx.fillRect(0, 0, 320, 180);
+    }, 33);
+    await new Promise((r) => setTimeout(r, 6500));
+    clearInterval(iv); rec.stop();
+    await new Promise((r) => (rec.onstop = r));
+    const video = window.__videoEl();
+    video.src = URL.createObjectURL(new Blob(chunks, { type: 'video/webm' }));
+    await new Promise((r) => (video.onloadedmetadata = r));
+    video.playbackRate = 1.5;
+    await video.play();
+    window.__ready = true;
+  })();
+</script>
+</body>
+</html>
