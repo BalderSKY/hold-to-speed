@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHoldSpeed, HOLD_THRESHOLD_MS, FAST_RATE, SEEK_SECONDS } from '../extension/src/hold-speed.js';
+import { createHoldSpeed, shouldHandleKey, HOLD_THRESHOLD_MS, FAST_RATE, SEEK_SECONDS } from '../extension/src/hold-speed.js';
 
 function fakeVideo(over = {}) {
   const v = {
@@ -77,4 +77,80 @@ test('基线 1.5x 的用户松开后回到 1.5x 而不是 1x', () => {
   assert.equal(video.rate, FAST_RATE);
   machine.keyup();
   assert.equal(video.rate, 1.5);
+});
+
+test('按住前处于暂停：期间播放，松开恢复暂停', () => {
+  const { video, timers, machine } = make({ video: { paused: true } });
+  machine.keydown({ repeat: false });
+  timers.advance(HOLD_THRESHOLD_MS);
+  assert.equal(video.playCalls, 1);
+  machine.keyup();
+  assert.equal(video.pauseCalls, 1);
+  assert.equal(video.paused, true);
+});
+
+test('短按不改变暂停状态', () => {
+  const { video, machine } = make({ video: { paused: true } });
+  machine.keydown({ repeat: false });
+  machine.keyup();
+  assert.equal(video.playCalls, 0);
+  assert.equal(video.pauseCalls, 0);
+  assert.equal(video.paused, true);
+});
+
+test('holding 期间观察到站点回写 rate 时重设 3x', () => {
+  const { video, timers, machine } = make();
+  machine.keydown({ repeat: false });
+  timers.advance(HOLD_THRESHOLD_MS);
+  video.rate = 2;
+  machine.rateChange(2);
+  assert.equal(video.rate, FAST_RATE);
+});
+
+test('holding 期间观察到自身写入的 3x 不产生额外写入', () => {
+  const { video, timers, machine } = make();
+  machine.keydown({ repeat: false });
+  timers.advance(HOLD_THRESHOLD_MS);
+  const before = video.rateWrites.length;
+  machine.rateChange(FAST_RATE);
+  assert.equal(video.rateWrites.length, before);
+});
+
+test('keyup 时 video 已脱离文档：不写入且回 idle', () => {
+  const { video, timers, machine } = make();
+  machine.keydown({ repeat: false });
+  timers.advance(HOLD_THRESHOLD_MS);
+  const before = video.rateWrites.length;
+  video.isConnected = false;
+  machine.keyup();
+  assert.equal(video.rateWrites.length, before);
+  assert.equal(machine.state, 'idle');
+});
+
+test('cancel 从 holding 还原', () => {
+  const { video, timers, machine } = make({ video: { rate: 1.25 } });
+  machine.keydown({ repeat: false });
+  timers.advance(HOLD_THRESHOLD_MS);
+  machine.cancel();
+  assert.equal(video.rate, 1.25);
+  assert.equal(machine.state, 'idle');
+});
+
+test('重复 keydown 只抑制不产生副作用', () => {
+  const { video, timers, machine } = make();
+  machine.keydown({ repeat: false });
+  timers.advance(HOLD_THRESHOLD_MS);
+  const writes = video.rateWrites.length;
+  const r = machine.keydown({ repeat: true });
+  assert.equal(r.suppress, true);
+  assert.equal(video.rateWrites.length, writes);
+});
+
+test('shouldHandleKey 对输入框与修饰键放行', () => {
+  const base = { key: 'ArrowRight', altKey: false, ctrlKey: false, metaKey: false, target: null };
+  assert.equal(shouldHandleKey(base, { enabled: true, hasVideo: true }), true);
+  assert.equal(shouldHandleKey({ ...base, ctrlKey: true }, { enabled: true, hasVideo: true }), false);
+  assert.equal(shouldHandleKey({ ...base, key: 'ArrowLeft' }, { enabled: true, hasVideo: true }), false);
+  assert.equal(shouldHandleKey(base, { enabled: false, hasVideo: true }), false);
+  assert.equal(shouldHandleKey(base, { enabled: true, hasVideo: false }), false);
 });
