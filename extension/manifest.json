@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Hold to Speed",
+  "version": "0.1.0",
+  "description": "按住 → 键以 3 倍速播放视频，松开还原。",
+  "permissions": ["storage"],
+  "action": {
+    "default_title": "Hold to Speed",
+    "default_popup": "src/popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "exclude_matches": ["*://*.bilibili.com/*"],
+      "js": ["src/hold-speed.js", "src/content.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ]
+}

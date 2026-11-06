@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh">
+<head><meta charset="utf-8"><title>hold-speed smoke</title></head>
+<body>
+<video id="v" width="640" height="360" muted></video>
+<script>
+  window.__pageSawArrowRight = 0;
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight') window.__pageSawArrowRight += 1;
+  });
+  window.__ready = false;
+  (async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 320; canvas.height = 180;
+    const ctx = canvas.getContext('2d');
+    const stream = canvas.captureStream(30);
+    const rec = new MediaRecorder(stream, { mimeType: 'video/webm' });
+    const chunks = [];
+    rec.ondataavailable = (e) => chunks.push(e.data);
+    rec.start();
+    let n = 0;
+    const iv = setInterval(() => {
+      ctx.fillStyle = 'hsl(' + (n++ * 13) + ',70%,50%)';
+      ctx.fillRect(0, 0, 320, 180);
+    }, 33);
+    await new Promise((r) => setTimeout(r, 6500));
+    clearInterval(iv); rec.stop();
+    await new Promise((r) => (rec.onstop = r));
+    const video = document.getElementById('v');
+    video.src = URL.createObjectURL(new Blob(chunks, { type: 'video/webm' }));
+    await new Promise((r) => (video.onloadedmetadata = r));
+    video.playbackRate = 1.5;
+    await video.play();
+    window.__ready = true;
+  })();
+</script>
+</body>
+</html>
