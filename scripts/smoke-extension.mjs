@@ -4,7 +4,8 @@
  * 视频源用 canvas.captureStream + MediaRecorder 合成，不依赖外部网络与 ffmpeg。
  */
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 
@@ -46,7 +47,10 @@ function check(index, name, ok, detail = '') {
 async function main() {
   const { server, port } = await startServer();
   const base = `http://127.0.0.1:${port}`;
-  const ctx = await chromium.launchPersistentContext('/tmp/hold-speed-smoke', {
+  // 每轮用全新 profile：扩展的开关状态存在 storage 里，复用 profile 会让上一轮
+  // 关掉的开关让本轮直接不接管，表现为不可重复的假失败。
+  const profile = await mkdtemp(join(tmpdir(), 'hold-speed-smoke-'));
+  const ctx = await chromium.launchPersistentContext(profile, {
     executablePath: CHROME,
     headless: true,
     args: [
@@ -181,6 +185,7 @@ async function main() {
   } finally {
     await ctx.close();
     server.close();
+    await rm(profile, { recursive: true, force: true });
   }
 
   const failed = results.filter((r) => !r.ok);
