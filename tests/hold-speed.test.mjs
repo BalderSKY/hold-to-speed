@@ -146,6 +146,18 @@ test('重复 keydown 只抑制不产生副作用', () => {
   assert.equal(video.rateWrites.length, writes);
 });
 
+test('keyup 丢失后新的一次按下能解除卡死的 holding', () => {
+  const { video, timers, machine } = make({ video: { rate: 1.5 } });
+  machine.keydown({ repeat: false });
+  timers.advance(HOLD_THRESHOLD_MS);
+  assert.equal(machine.state, 'holding');
+  // 模拟 keyup 被浏览器吞掉（切标签、弹窗抢焦点），随后用户重新按下
+  const r = machine.keydown({ repeat: false });
+  assert.equal(r.suppress, true);
+  assert.equal(video.rate, 1.5, '新的物理按下必须先把旧 hold 还原');
+  assert.equal(machine.state, 'pending', '并且重新进入 pending，而不是继续卡在 holding');
+});
+
 test('shouldHandleKey 对输入框与修饰键放行', () => {
   const base = { key: 'ArrowRight', altKey: false, ctrlKey: false, metaKey: false, target: null };
   assert.equal(shouldHandleKey(base, { enabled: true, hasVideo: true }), true);

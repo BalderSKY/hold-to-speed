@@ -62,7 +62,15 @@ function createHoldSpeed({ getVideo, timers, onOverlay, onHideOverlay }) {
 
   function keydown({ repeat } = {}) {
     if (state !== 'idle') {
-      return { suppress: true, startTimer: false };
+      // 一次全新的物理按下（repeat=false）意味着上一次 keyup 已被浏览器吞掉
+      // （切标签、弹窗抢焦点、全屏切换）。不还原就会永久卡在 3x，且后续每次
+      // 按下都被吞掉、无法自愈。先还原，再当作新的按下处理。
+      if (!repeat && state === 'holding') {
+        restore();
+        onHideOverlay();
+      } else {
+        return { suppress: true, startTimer: false };
+      }
     }
     if (repeat) {
       return { suppress: false, startTimer: false };
