@@ -42,6 +42,27 @@ bash scripts/check.sh            # 完整门禁
 
 冒烟脚本依赖本机已安装的 Playwright Chromium 与 `playwright-core`（路径写死在脚本顶部），未引入 `package.json` 依赖。
 
+### Edge 实测
+
+```bash
+# 1. 扩展必须先复制到 Windows 文件系统（Windows 版 Edge 无法从 \\wsl.localhost\ 加载）
+rm -rf /mnt/c/Users/<你>/AppData/Local/Temp/hold-speed-ext
+cp -r extension /mnt/c/Users/<你>/AppData/Local/Temp/hold-speed-ext
+
+# 2. 启动独立的 Edge 实例（不要用日常 profile，开关状态会被污染）
+"/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" \
+  --headless=new --remote-debugging-port=9400 \
+  --user-data-dir='C:\Users\<你>\AppData\Local\Temp\hs-edge-clean' \
+  --no-first-run --no-default-browser-check about:blank
+
+# 3. 跑实测
+EDGE_CDP_PORT=9400 node scripts/edge-live-test.mjs
+```
+
+Edge 156 已移除 `--load-extension`（Chromium 138+ 同步移除），脚本改用 CDP 的
+`Extensions.loadUnpacked`。脚本会在结束时把开关复位为开启，否则下一轮一开始就是
+禁用态——这是 `chrome.storage` 持久化在 profile 里的直接后果。
+
 ## 目录
 
 | 路径 | 内容 |
@@ -51,4 +72,5 @@ bash scripts/check.sh            # 完整门禁
 | `extension/src/content.js` | DOM 适配层：事件接管、video 发现、浮层 |
 | `extension/src/popup.html` `popup.js` | 总开关 |
 | `tests/` | 单元测试与冒烟页面 |
-| `scripts/smoke-extension.mjs` | 端到端冒烟 |
+| `scripts/smoke-extension.mjs` | Chromium 端到端冒烟 |
+| `scripts/edge-live-test.mjs` | Windows 版 Edge 实测（CDP） |
