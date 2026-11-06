@@ -130,7 +130,46 @@ async function main() {
     check(5, '非排除站点正常注入并生效', otherRate === 3 && otherOverlay === true, `rate=${otherRate} overlay=${otherOverlay}`);
     await other.close();
 
-    // 6. 失焦（keyup 丢失）不残留 3x
+    // 6. popup 页面可加载且默认勾选。扩展没有 background，无法从 service worker 取 id；
+    // 从 chrome://extensions 读，避免把随路径变化的 id 写死。
+    const extPage = await ctx.newPage();
+    await extPage.goto('chrome://extensions/');
+    await extPage.waitForTimeout(1200);
+    const extId = await extPage.evaluate(() => {
+      const mgr = document.querySelector('extensions-manager');
+      const list = mgr?.shadowRoot?.querySelector('extensions-item-list');
+      const items = list?.shadowRoot ? [...list.shadowRoot.querySelectorAll('extensions-item')] : [];
+      return items.length === 1 ? items[0].id : null;
+    });
+    await extPage.close();
+    check(6, '能从 chrome://extensions 读到扩展 id', Boolean(extId), String(extId));
+
+    const popup = await ctx.newPage();
+    await popup.goto('chrome-extension://' + extId + '/src/popup.html');
+    const popupState = await popup.evaluate(() => {
+      const b = document.getElementById('enabled');
+      return { exists: Boolean(b), checked: b ? b.checked : null, text: document.body.innerText };
+    });
+    check(6, 'popup 可加载且默认开启', popupState.exists && popupState.checked === true, JSON.stringify(popupState.checked));
+
+    // 7. 关掉开关后 → 完全放行
+    await popup.evaluate(() => {
+      const b = document.getElementById('enabled');
+      b.checked = false;
+      b.dispatchEvent(new Event('change'));
+    });
+    await popup.waitForTimeout(300);
+    await popup.close();
+    await page.bringToFront();
+    await page.evaluate(() => { window.__pageSawArrowRight = 0; });
+    await page.keyboard.down('ArrowRight');
+    await page.waitForTimeout(400);
+    const disabledRate = await page.evaluate(() => document.getElementById('v').playbackRate);
+    const disabledSeen = await page.evaluate(() => window.__pageSawArrowRight);
+    await page.keyboard.up('ArrowRight');
+    check(7, '开关关闭后不接管', disabledRate === 1.5 && disabledSeen > 0, `rate=${disabledRate} pageSaw=${disabledSeen}`);
+
+    // 8. 失焦（keyup 丢失）不残留 3x
     await page.bringToFront();
     await page.keyboard.down('ArrowRight');
     await page.waitForTimeout(400);
