@@ -173,15 +173,54 @@ async function main() {
     await page.keyboard.up('ArrowRight');
     check(7, '开关关闭后不接管', disabledRate === 1.5 && disabledSeen > 0, `rate=${disabledRate} pageSaw=${disabledSeen}`);
 
-    // 8. 失焦（keyup 丢失）不残留 3x
+    // 恢复开关，否则第 8 段测的是"已关闭"状态，得不到 3x
+    const popup2 = await ctx.newPage();
+    await popup2.goto('chrome-extension://' + extId + '/src/popup.html');
+    await popup2.evaluate(() => {
+      const b = document.getElementById('enabled');
+      b.checked = true;
+      b.dispatchEvent(new Event('change'));
+    });
+    await popup2.waitForTimeout(300);
+    await popup2.close();
     await page.bringToFront();
-    await page.keyboard.down('ArrowRight');
+    await page.waitForTimeout(200);
+    const reEnabled = await page.evaluate(() => document.getElementById('v').playbackRate);
+    check(7, '重新开启后恢复接管能力', reEnabled === 1.5, `rate=${reEnabled}`);
+
+    // 8. keyup 丢失后自愈。不能用合成 blur 冒充失焦：实测真实切标签既不触发
+    // window blur 也不触发 visibilitychange，合成事件只能证明监听器挂着。
+    // 用 CDP 连发两次 rawKeyDown（不发 keyUp）构造真实的 keyup 丢失，
+    // 断言第二次按下把旧的 hold 还原，而不是永久卡在 3x。
+    await page.evaluate(() => {
+      const v = document.getElementById('v');
+      v.currentTime = 0.5;
+      v.playbackRate = 1.5;
+    });
+    await page.waitForTimeout(120);
+    const cdp = await page.context().newCDPSession(page);
+    const rawDown = () =>
+      cdp.send('Input.dispatchKeyEvent', {
+        type: 'rawKeyDown',
+        key: 'ArrowRight',
+        code: 'ArrowRight',
+        windowsVirtualKeyCode: 39,
+      });
+    await rawDown();
     await page.waitForTimeout(400);
-    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
-    await page.waitForTimeout(150);
-    const afterBlur = await readState();
-    check(6, '失焦后不残留 3x', afterBlur.rate === 1.5, `rate=${afterBlur.rate}`);
-    await page.keyboard.up('ArrowRight');
+    const stuck = await page.evaluate(() => document.getElementById('v').playbackRate);
+    check(8, '构造 keyup 丢失：第一次按住进入 3x', stuck === 3, `rate=${stuck}`);
+    await rawDown();
+    await page.waitForTimeout(120);
+    const recovered = await page.evaluate(() => document.getElementById('v').playbackRate);
+    check(8, 'keyup 丢失后重新按下可自愈', recovered === 1.5, `rate=${recovered}`);
+    await cdp.send('Input.dispatchKeyEvent', {
+      type: 'keyUp',
+      key: 'ArrowRight',
+      code: 'ArrowRight',
+      windowsVirtualKeyCode: 39,
+    });
+    await cdp.detach();
   } finally {
     await ctx.close();
     server.close();
