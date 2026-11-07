@@ -28,12 +28,24 @@ function collectVideoElements(root, out = []) {
   return out;
 }
 
+/**
+ * 判断元素是否已具备可播放的媒体。X.com 的播放器 readyState 会长期停在 0，
+ * 但 duration 已经解析出来、src 也已就绪；只按 readyState 过滤会把这类
+ * 播放器全部丢掉，用户看到的就是"扩展在该站点失效"。
+ */
+function hasMedia(v) {
+  if (v.readyState > 0) {
+    return true;
+  }
+  return Number.isFinite(v.duration) && v.duration > 0;
+}
+
 function pickVideo(videos) {
   const usable = videos.filter(
     (v) =>
       v &&
       v.isConnected &&
-      v.readyState > 0 &&
+      hasMedia(v) &&
       v.width >= MIN_VIDEO_WIDTH &&
       v.height >= MIN_VIDEO_HEIGHT,
   );
@@ -123,6 +135,7 @@ function bootstrap() {
           ended: el.ended,
           isConnected: el.isConnected,
           readyState: el.readyState,
+          duration: el.duration,
           width: rect.width,
           height: rect.height,
         };

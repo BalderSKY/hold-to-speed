@@ -30,6 +30,34 @@ test('pickVideo 过滤未就绪、脱离文档与过小的视频', () => {
   assert.equal(pickVideo(bad), null);
 });
 
+test('pickVideo 接受 readyState=0 但已有媒体元数据的元素（X.com 情形）', () => {
+  // X.com 的播放器 readyState 长期停在 0，但 duration/src 已就绪、元素可见且够大。
+  // 只按 readyState 过滤会把这类播放器全部丢掉，表现为"扩展在 X 上失效"。
+  const xLike = {
+    paused: false,
+    ended: false,
+    isConnected: true,
+    readyState: 0,
+    duration: 6157.951,
+    width: 568,
+    height: 320,
+  };
+  assert.equal(pickVideo([xLike]), xLike);
+});
+
+test('pickVideo 仍排除既无元数据也未就绪的空壳元素', () => {
+  const shell = {
+    paused: false,
+    ended: false,
+    isConnected: true,
+    readyState: 0,
+    duration: NaN,
+    width: 568,
+    height: 320,
+  };
+  assert.equal(pickVideo([shell]), null);
+});
+
 test('isEditableTarget 识别输入框与 contenteditable', () => {
   assert.equal(isEditableTarget({ tagName: 'INPUT', isContentEditable: false, closest: () => null }), true);
   assert.equal(isEditableTarget({ tagName: 'TEXTAREA', isContentEditable: false, closest: () => null }), true);

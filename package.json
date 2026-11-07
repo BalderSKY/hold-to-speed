@@ -8,6 +8,7 @@
     "smoke": "node scripts/smoke-extension.mjs",
     "edge": "node scripts/edge-live-test.mjs",
     "shadow": "node scripts/shadow-live-test.mjs",
-    "probe": "node scripts/probe-site.mjs"
+    "probe": "node scripts/probe-site.mjs",
+    "live": "node scripts/live-site-test.mjs"
   }
 }
