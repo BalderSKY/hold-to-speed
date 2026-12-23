@@ -7,12 +7,11 @@ import { createServer } from 'node:http';
 import { readFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
-import { createRequire } from 'node:module';
+import { loadChromium, chromeExecutable } from './browser-env.mjs';
 
-const require = createRequire(import.meta.url);
-const { chromium } = require('/home/dev/code/workspaces/proj-4/node_modules/playwright-core');
+const chromium = loadChromium();
 
-const CHROME = '/home/dev/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
+const CHROME = chromeExecutable();
 const ROOT = resolve(import.meta.dirname, '..');
 const EXT = join(ROOT, 'extension');
 const FIXTURES = join(ROOT, 'tests/fixtures');

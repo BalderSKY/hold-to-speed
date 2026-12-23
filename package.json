@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "description": "按住 → 键 3 倍速播放的浏览器扩展",
+  "license": "MIT",
   "scripts": {
     "test": "node --test --test-concurrency=1 tests/hold-speed.test.mjs tests/content-guards.test.mjs tests/gate.smoke.test.mjs",
     "smoke": "node scripts/smoke-extension.mjs",

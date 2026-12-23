@@ -4,3 +4,25 @@ dist/
 *.log
 *.db*
 .env.local
+
+# AOCI agent host integration (machine-bound; do not commit)
+.mcp.json
+.mcp.json.backup.*
+.codex/config.toml
+.codex/config.toml.backup.*
+
+# 本机工程治理与 agent 工具（不随公开仓库发布）
+AGENTS.md
+CLAUDE.md
+CODING_STANDARDS.md
+.omp/
+3_standards/
+docs/superpowers/
+.env.example
+.aoci/
+aoci*.txt
+.harbor-assets/
+.harbor-manifest.json
+harbor-runner.mjs
+justfile
+.gitattributes

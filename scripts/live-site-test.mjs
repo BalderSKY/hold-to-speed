@@ -12,12 +12,11 @@
  *   PROXY=http://127.0.0.1:7897 node scripts/live-site-test.mjs <url>
  */
 import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { loadChromium, chromeExecutable } from './browser-env.mjs';
 
-const require = createRequire(import.meta.url);
-const { chromium } = require('/home/dev/code/workspaces/proj-4/node_modules/playwright-core');
+const chromium = loadChromium();
 
-const CHROME = '/home/dev/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
+const CHROME = chromeExecutable();
 const EXT = new URL('../extension/src/', import.meta.url).pathname;
 const URL_TO_TEST = process.argv[2];
 const PROXY = process.env.PROXY || 'http://127.0.0.1:7897';

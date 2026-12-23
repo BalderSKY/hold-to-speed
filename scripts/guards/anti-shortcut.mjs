@@ -26,14 +26,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 let CJK_WORDS_PATH = resolve(__dirname, 'cjk-words.json');
 if (!existsSync(CJK_WORDS_PATH)) {
-  // Fallback to mother-base copy if run from a child project without local cjk-words.json
-  const baseFallback = '/home/dev/code/base/2_harness/guards/cjk-words.json';
-  if (existsSync(baseFallback)) {
-    CJK_WORDS_PATH = baseFallback;
-  } else {
-    console.error(`❌ [anti-shortcut] Missing required cjk-words configuration: ${CJK_WORDS_PATH}`);
-    process.exit(1);
-  }
+  console.error(`❌ [anti-shortcut] Missing required local cjk-words configuration: ${CJK_WORDS_PATH}`);
+  process.exit(1);
 }
 let cjkWords = [];
 try {

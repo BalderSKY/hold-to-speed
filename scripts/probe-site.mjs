@@ -4,7 +4,11 @@
  * 用于定位"为什么某个站点上不生效"——不猜，直接读页面实况。
  */
 const CDP_PORT = process.env.EDGE_CDP_PORT || '9400';
-const URL_TO_PROBE = process.argv[2] || 'https://x.com/huxlab/status/2118519047457546367';
+const URL_TO_PROBE = process.argv[2];
+if (!URL_TO_PROBE) {
+  console.error('用法：node scripts/probe-site.mjs <url>');
+  process.exit(1);
+}
 
 function connect(url) {
   const ws = new WebSocket(url);
